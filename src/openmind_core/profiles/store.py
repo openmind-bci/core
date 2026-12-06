@@ -19,14 +19,17 @@ Layout of ``<root>/<user>/``::
     scores.jsonl     one JSON object per line
     weights/         personal model weights
 
-Encryption at rest is not implemented; it could be added later as an
-optional feature.
+Encryption at rest is optional (extra ``encryption``, Fernet): give a key to
+:class:`ProfileStore` or set ``OPENMIND_PROFILE_KEY``. ``profile.json``,
+``reference.npz`` and ``scores.jsonl`` are then encrypted; ``weights/`` is not
+(see ``docs/profiles.md`` for the threat model).
 """
 
 from __future__ import annotations
 
 import builtins
 import contextlib
+import io
 import json
 import os
 import re
@@ -52,6 +55,41 @@ _REFERENCE_FILE = "reference.npz"
 _SCORES_FILE = "scores.jsonl"
 _WEIGHTS_DIR = "weights"
 _SYMMETRY_TOL = 1e-8
+
+#: Environment variable holding the encryption key (a Fernet key, see ``generate_key``).
+KEY_ENV = "OPENMIND_PROFILE_KEY"
+_TOKEN_PREFIX = b"gAAAA"  # every Fernet token starts like this; JSON and npz never do
+
+
+class EncryptionError(ValueError):
+    """The key is missing, wrong, or the ``encryption`` extra is not installed."""
+
+
+def _fernet_class() -> Any:
+    try:
+        from cryptography.fernet import Fernet
+    except ImportError as error:
+        raise EncryptionError(
+            "profile encryption needs the 'encryption' extra: "
+            "pip install 'openmind-core[encryption]'"
+        ) from error
+    return Fernet
+
+
+def _fernet(key: str | bytes) -> Any:
+    fernet = _fernet_class()
+    try:
+        return fernet(key)
+    except (ValueError, TypeError) as error:
+        raise EncryptionError(
+            f"invalid profile key (expected a Fernet key such as the output of "
+            f"`openmind-core profile new-key`); check {KEY_ENV}"
+        ) from error
+
+
+def generate_key() -> str:
+    """A new random key to keep outside the data directory (password manager, keyring)."""
+    return str(_fernet_class().generate_key().decode("ascii"))
 
 
 class InvalidUserIdError(ValueError):
@@ -146,11 +184,11 @@ def _in_git_tree(path: Path) -> bool:
     return any((p / ".git").exists() for p in (resolved, *resolved.parents))
 
 
-def _atomic_write_text(path: Path, text: str) -> None:
+def _atomic_write_bytes(path: Path, content: bytes) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp, path)
@@ -168,7 +206,7 @@ def _chmod_private(path: Path) -> None:
 class ProfileStore:
     """Read and write user profiles under a root directory."""
 
-    def __init__(self, root: Path | None = None) -> None:
+    def __init__(self, root: Path | None = None, key: str | bytes | None = None) -> None:
         resolved = Path(root) if root is not None else profiles_dir()
         if _in_git_tree(resolved):
             raise ValueError(
@@ -177,6 +215,30 @@ class ProfileStore:
                 "(set OPENMIND_DATA_DIR to a directory outside any repository)"
             )
         self.root = resolved
+        chosen = key if key is not None else os.environ.get(KEY_ENV) or None
+        self._fernet = _fernet(chosen) if chosen is not None else None
+
+    # -- encryption --------------------------------------------------------
+
+    @property
+    def encrypted(self) -> bool:
+        """Whether new files are written encrypted."""
+        return self._fernet is not None
+
+    def _encode(self, content: bytes) -> bytes:
+        return content if self._fernet is None else bytes(self._fernet.encrypt(content))
+
+    def _decode(self, content: bytes) -> bytes:
+        if not content.startswith(_TOKEN_PREFIX):
+            return content  # written in clear (before encryption was turned on)
+        if self._fernet is None:
+            raise EncryptionError(
+                f"this profile is encrypted: set {KEY_ENV} or pass the key to ProfileStore"
+            )
+        try:
+            return bytes(self._fernet.decrypt(content))
+        except Exception as error:  # InvalidToken
+            raise EncryptionError("wrong key for this profile (or corrupted file)") from error
 
     # -- paths -----------------------------------------------------------
 
@@ -208,7 +270,7 @@ class ProfileStore:
         path.mkdir(parents=True, exist_ok=True)
         _chmod_private(self.root)
         _chmod_private(path)
-        _atomic_write_text(path / _PROFILE_FILE, profile.to_json())
+        _atomic_write_bytes(path / _PROFILE_FILE, self._encode(profile.to_json().encode("utf-8")))
 
     def create(
         self,
@@ -240,7 +302,7 @@ class ProfileStore:
     def get(self, user: str) -> Profile:
         """Return the profile of ``user``."""
         path = self._require(user)
-        return Profile.from_json((path / _PROFILE_FILE).read_text(encoding="utf-8"))
+        return Profile.from_json(self._decode((path / _PROFILE_FILE).read_bytes()).decode("utf-8"))
 
     def list(self) -> list[Profile]:
         """Return all profiles sorted by user id."""
@@ -317,22 +379,16 @@ class ProfileStore:
                 )
             arrays["rest_power"] = power
             arrays["rest_bands"] = np.array(tuple(rest_bands), dtype=str)
-        fd, tmp = tempfile.mkstemp(dir=path, prefix=f".{_REFERENCE_FILE}.", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                np.savez(handle, **arrays)
-            os.replace(tmp, path / _REFERENCE_FILE)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
-            raise
+        buffer = io.BytesIO()
+        np.savez(buffer, **arrays)
+        _atomic_write_bytes(path / _REFERENCE_FILE, self._encode(buffer.getvalue()))
 
     def load_reference(self, user: str) -> Reference | None:
         """Return the stored reference, or ``None`` if there is none."""
         path = self._require(user) / _REFERENCE_FILE
         if not path.is_file():
             return None
-        with np.load(path, allow_pickle=False) as data:
+        with np.load(io.BytesIO(self._decode(path.read_bytes())), allow_pickle=False) as data:
             power = data["rest_power"].astype(np.float64) if "rest_power" in data else None
             bands = tuple(str(b) for b in data["rest_bands"]) if "rest_bands" in data else None
             return Reference(
@@ -349,8 +405,8 @@ class ProfileStore:
         path = self._require(user)
         record = dict(score)
         record.setdefault("ts", time.time())
-        line = json.dumps(record, sort_keys=True) + "\n"
-        with (path / _SCORES_FILE).open("a", encoding="utf-8") as handle:
+        line = self._encode(json.dumps(record, sort_keys=True).encode("utf-8")) + b"\n"
+        with (path / _SCORES_FILE).open("ab") as handle:
             handle.write(line)
 
     def scores(self, user: str) -> builtins.list[dict[str, Any]]:
@@ -358,5 +414,9 @@ class ProfileStore:
         path = self._require(user) / _SCORES_FILE
         if not path.is_file():
             return []
-        with path.open(encoding="utf-8") as handle:
-            return [json.loads(line) for line in handle if line.strip()]
+        with path.open("rb") as handle:
+            return [
+                json.loads(self._decode(line.strip()).decode("utf-8"))
+                for line in handle
+                if line.strip()
+            ]

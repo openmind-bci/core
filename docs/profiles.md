@@ -26,8 +26,32 @@ warm-up.
 Profiles live in `$OPENMIND_DATA_DIR/profiles/<user>/` (default
 `~/openmind-data/profiles/`), outside every repository. The store refuses a root
 located inside a Git working tree. Directories are created with mode `0700` where
-the OS supports it. Encryption at rest is not implemented; it may be added later
-as an option.
+the OS supports it. Encryption at rest is optional (next section).
+
+## Encryption at rest (optional)
+
+```bash
+pip install 'openmind-core[encryption]'
+export OPENMIND_PROFILE_KEY=$(openmind-core profile new-key)   # keep the key elsewhere
+openmind-core profile create P01
+```
+
+With a key (the environment variable, or `ProfileStore(key=...)`), `profile.json`,
+`reference.npz` and every line of `scores.jsonl` are written as Fernet tokens
+(AES-128-CBC with HMAC-SHA256, from the `cryptography` package). Reading is
+transparent. Files written in clear before the key was set are still read, and
+are encrypted the next time they are written.
+
+Without the key an encrypted profile cannot be read: the commands stop with an
+error naming `OPENMIND_PROFILE_KEY`. The key is never printed or logged (apart
+from `profile new-key`, whose job is to print a new one). **Losing the key means
+losing the profile.** Keep it in a password manager or the OS keyring, not in
+the data directory.
+
+**Threat model.** This protects a profile on a copied, lost or backed-up disk.
+It does not protect a running session: the key sits in the process environment
+and decrypted data in memory. `weights/` (personal model weights) is *not*
+encrypted, and neither are file names, sizes or dates.
 
 ## Pseudonymization
 

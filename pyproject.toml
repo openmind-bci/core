@@ -45,6 +45,8 @@ research = [
     "pyyaml>=6.0",
 ]
 plug = ["openmind-plug"]
+# Optional encryption of user profiles at rest (profiles/store.py).
+encryption = ["cryptography>=42"]
 deep = [
     "braindecode>=0.8",
     "torch>=2.2",

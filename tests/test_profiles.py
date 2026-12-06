@@ -237,3 +237,110 @@ def test_jaw_level_round_trip(store: ProfileStore) -> None:
     assert store.get("P05").jaw_min_peak_db is None
     store.update("P05", jaw_min_peak_db=15.5)
     assert store.get("P05").jaw_min_peak_db == 15.5
+
+
+# -- encryption at rest (optional extra) -----------------------------------------
+
+
+def _key() -> str:
+    pytest.importorskip("cryptography")
+    from openmind_core.profiles import generate_key
+
+    return generate_key()
+
+
+def test_encrypted_round_trip_and_nothing_readable_on_disk(tmp_path: Path) -> None:
+    key = _key()
+    root = tmp_path / "profiles"
+    if any((p / ".git").exists() for p in (root, *root.parents)):
+        pytest.skip("pytest tmp directory is inside a Git repository")
+    store = ProfileStore(root, key=key)
+    assert store.encrypted
+    store.create("P07", channels=CHANNELS, srate=250.0)
+    store.save_reference("P07", _spd(), CHANNELS)
+    store.append_score("P07", {"accuracy": 0.8})
+    store.update("P07", jaw_min_peak_db=14.0)
+    for name in ("profile.json", "reference.npz", "scores.jsonl"):
+        raw = (root / "P07" / name).read_bytes()
+        assert raw.startswith(b"gAAAA"), name
+        assert b"P07" not in raw and b"accuracy" not in raw
+    assert store.get("P07").jaw_min_peak_db == 14.0
+    reference = store.load_reference("P07")
+    assert reference is not None and reference.channels == CHANNELS
+    np.testing.assert_allclose(reference.covariance, _spd())
+    assert [s["accuracy"] for s in store.scores("P07")] == [0.8]
+
+
+def test_missing_or_wrong_key_is_a_clear_error(tmp_path: Path) -> None:
+    from openmind_core.profiles import EncryptionError, generate_key
+
+    key = _key()
+    root = tmp_path / "profiles"
+    if any((p / ".git").exists() for p in (root, *root.parents)):
+        pytest.skip("pytest tmp directory is inside a Git repository")
+    ProfileStore(root, key=key).create("P08")
+    with pytest.raises(EncryptionError, match="OPENMIND_PROFILE_KEY") as missing:
+        ProfileStore(root).get("P08")
+    assert key not in str(missing.value)
+    with pytest.raises(EncryptionError, match="wrong key") as wrong:
+        ProfileStore(root, key=generate_key()).get("P08")
+    assert key not in str(wrong.value)
+    with pytest.raises(EncryptionError, match="invalid profile key"):
+        ProfileStore(root, key="not-a-key")
+
+
+def test_key_from_the_environment_and_clear_files_stay_readable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = _key()
+    root = tmp_path / "profiles"
+    if any((p / ".git").exists() for p in (root, *root.parents)):
+        pytest.skip("pytest tmp directory is inside a Git repository")
+    ProfileStore(root).create("P09")  # written in clear
+    monkeypatch.setenv("OPENMIND_PROFILE_KEY", key)
+    store = ProfileStore(root)
+    assert store.encrypted
+    assert store.get("P09").user == "P09"  # a clear profile is still read
+    store.update("P09", model="m")  # and re-written encrypted
+    assert (root / "P09" / "profile.json").read_bytes().startswith(b"gAAAA")
+
+
+def test_without_the_extra_a_key_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import builtins
+
+    from openmind_core.profiles import EncryptionError
+
+    real_import = builtins.__import__
+
+    def no_cryptography(name: str, *args: object, **kwargs: object) -> object:
+        if name.startswith("cryptography"):
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(builtins, "__import__", no_cryptography)
+    root = tmp_path / "profiles"
+    if any((p / ".git").exists() for p in (root, *root.parents)):
+        pytest.skip("pytest tmp directory is inside a Git repository")
+    with pytest.raises(EncryptionError, match="encryption"):
+        ProfileStore(root, key="anything")
+    assert not ProfileStore(root).encrypted  # no key: plain profiles keep working
+
+
+def test_cli_reports_an_encrypted_profile_without_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = _key()
+    if any((p / ".git").exists() for p in (tmp_path, *tmp_path.parents)):
+        pytest.skip("pytest tmp directory is inside a Git repository")
+    monkeypatch.setenv("OPENMIND_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OPENMIND_PROFILE_KEY", key)
+    runner = CliRunner()
+    assert runner.invoke(app, ["profile", "create", "P10"]).exit_code == 0
+    assert runner.invoke(app, ["profile", "show", "P10"]).exit_code == 0
+    monkeypatch.delenv("OPENMIND_PROFILE_KEY")
+    for command in (["profile", "show", "P10"], ["profile", "list"]):
+        result = runner.invoke(app, command)
+        assert result.exit_code == 1 and "encrypted" in result.output
+    assert runner.invoke(app, ["profile", "new-key"]).exit_code == 0
