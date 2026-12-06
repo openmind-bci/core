@@ -215,3 +215,36 @@ def test_with_the_synthetic_source_of_plug() -> None:
     assert len(events) == len(times)
     for event, at in zip(events, times, strict=True):
         assert at < event < at + 2.0
+
+
+def cued_recording(amplitude: float) -> np.ndarray:
+    x = background(40.0, seed=3)
+    for at in (5.0, 8.0, 11.0, 14.0, 17.0):
+        add_burst(x, at, amplitude=amplitude)
+    return x
+
+
+def test_calibration_scales_with_the_clench_strength() -> None:
+    from openmind_core.preprocessing import calibrate_min_peak_db, measure_clench_peaks
+
+    strong = measure_clench_peaks(cued_recording(STRONG_UV), FS)
+    soft = measure_clench_peaks(cued_recording(WEAK_UV), FS)
+    assert len(strong) == len(soft) == 5
+    level_strong, level_soft = calibrate_min_peak_db(strong), calibrate_min_peak_db(soft)
+    assert level_soft < level_strong
+    assert 12.0 <= level_soft < 16.0  # soft clenches are accepted with the calibrated level
+    assert 12.0 <= level_strong <= 24.0
+    # A soft double clench is missed with the default level, found with the calibrated one.
+    x = background(30.0, seed=4)
+    add_double(x, 12.0, amplitude=WEAK_UV)
+    assert detect_double_clenches(x, FS) == []
+    assert len(detect_double_clenches(x, FS, JawConfig(min_peak_db=level_soft))) == 1
+
+
+def test_calibration_is_bounded_and_needs_enough_clenches() -> None:
+    from openmind_core.preprocessing import calibrate_min_peak_db
+
+    assert calibrate_min_peak_db([60.0] * 4) == 24.0
+    assert calibrate_min_peak_db([5.0] * 4) == 12.0
+    with pytest.raises(ValueError, match="at least 3"):
+        calibrate_min_peak_db([25.0, 26.0])
