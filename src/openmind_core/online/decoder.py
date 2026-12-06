@@ -41,7 +41,7 @@ from openmind_core.channels import normalize_label
 from openmind_core.models.registry import ModelCard
 from openmind_core.preprocessing.artifacts import REJECT_PTP_UV, amplitude_mask
 from openmind_core.preprocessing.filters import FilterConfig, StreamFilter
-from openmind_core.preprocessing.jaw import JawClenchDetector
+from openmind_core.preprocessing.jaw import JawClenchDetector, JawConfig
 from openmind_core.preprocessing.windows import STEP_S, WINDOW_S, SlidingWindow
 from openmind_core.profiles import Reference
 
@@ -116,6 +116,8 @@ class OnlineDecoder:
         config: Settings.
         reference: Reference covariance of the user, used at once when the
             model needs alignment; its channels must be the card's.
+        jaw_config: Jaw clench thresholds (the user's calibrated ``min_peak_db``);
+            defaults when omitted.
 
     Raises:
         ValueError: If a card channel is missing from the stream, the sampling
@@ -131,6 +133,7 @@ class OnlineDecoder:
         srate: float,
         config: OnlineConfig | None = None,
         reference: Reference | None = None,
+        jaw_config: JawConfig | None = None,
     ) -> None:
         self.model = model
         self.card = card
@@ -163,7 +166,7 @@ class OnlineDecoder:
         self._window = SlidingWindow(n_channels, srate, config.window_s, config.step_s)
         self._jaw: JawClenchDetector | None
         try:
-            self._jaw = JawClenchDetector(srate, n_channels)
+            self._jaw = JawClenchDetector(srate, n_channels, jaw_config)
         except ValueError:  # sampling rate too low for the muscle band
             self._jaw = None
         self._aligner: Aligner | None = None

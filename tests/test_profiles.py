@@ -230,3 +230,10 @@ def test_cli_refuses_git_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     result = CliRunner().invoke(app, ["profile", "list"])
     assert result.exit_code == 1
     assert "Git" in result.output
+
+
+def test_jaw_level_round_trip(store: ProfileStore) -> None:
+    store.create("P05")
+    assert store.get("P05").jaw_min_peak_db is None
+    store.update("P05", jaw_min_peak_db=15.5)
+    assert store.get("P05").jaw_min_peak_db == 15.5

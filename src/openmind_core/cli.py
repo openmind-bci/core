@@ -16,6 +16,7 @@ from typing import Annotated, Any
 import typer
 
 from openmind_core import __version__
+from openmind_core.preprocessing.jaw import JawConfig
 from openmind_core.profiles import ProfileStore
 
 app = typer.Typer(
@@ -560,6 +561,8 @@ def online(
     except (ImportError, ValueError) as error:
         raise _fail(f"cannot load model {model!r}: {error}") from error
 
+    jaw_min_peak = store.get(profile).jaw_min_peak_db
+    jaw_config = None if jaw_min_peak is None else JawConfig(min_peak_db=jaw_min_peak)
     reference = None
     stored = store.load_reference(profile)
     if card.alignment is not None and stored is not None:
@@ -629,6 +632,7 @@ def online(
             inlet.info.srate,
             OnlineConfig(warmup_s=warmup_s),
             reference=reference,
+            jaw_config=jaw_config,
         )
     except ValueError as error:
         cleanup(inlet)

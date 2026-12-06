@@ -15,7 +15,13 @@ from openmind_core.preprocessing.blink import (
     detect_double_blinks,
 )
 from openmind_core.preprocessing.filters import FilterConfig, StreamFilter, filter_continuous
-from openmind_core.preprocessing.jaw import JawClenchDetector, JawConfig, detect_double_clenches
+from openmind_core.preprocessing.jaw import (
+    JawClenchDetector,
+    JawConfig,
+    calibrate_min_peak_db,
+    detect_double_clenches,
+    measure_clench_peaks,
+)
 from openmind_core.preprocessing.windows import (
     EPOCH_OFFSET_S,
     STEP_S,
@@ -43,10 +49,12 @@ __all__ = [
     "StreamFilter",
     "amplitude_mask",
     "band_power",
+    "calibrate_min_peak_db",
     "channel_ok",
     "detect_double_blinks",
     "detect_double_clenches",
     "epochs_at",
     "filter_continuous",
+    "measure_clench_peaks",
     "window_ends",
 ]

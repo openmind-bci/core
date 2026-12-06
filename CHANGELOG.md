@@ -9,6 +9,12 @@ are listed under their own heading.
 
 ## [Unreleased]
 
+### Added
+
+- Per-user jaw clench level: `measure_clench_peaks` and `calibrate_min_peak_db`
+  derive `min_peak_db` from cued clenches, the profile stores it
+  (`jaw_min_peak_db`) and `openmind-core online` passes it to the decoder.
+
 ### Fixed
 
 - Text files (model cards, research results, checkpoints and configs) are read

@@ -95,6 +95,7 @@ class Profile:
     channels: tuple[str, ...] | None = None
     srate: float | None = None
     model: str | None = None
+    jaw_min_peak_db: float | None = None
     notes: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> str:
@@ -106,6 +107,7 @@ class Profile:
             "channels": list(self.channels) if self.channels is not None else None,
             "srate": self.srate,
             "model": self.model,
+            "jaw_min_peak_db": self.jaw_min_peak_db,
             "notes": self.notes,
         }
         return json.dumps(data, indent=2, sort_keys=True) + "\n"
@@ -116,6 +118,7 @@ class Profile:
         data = json.loads(text)
         channels = data.get("channels")
         srate = data.get("srate")
+        jaw = data.get("jaw_min_peak_db")
         return cls(
             user=validate_user_id(data["user"]),
             created=data["created"],
@@ -123,6 +126,7 @@ class Profile:
             channels=tuple(channels) if channels is not None else None,
             srate=float(srate) if srate is not None else None,
             model=data.get("model"),
+            jaw_min_peak_db=float(jaw) if jaw is not None else None,
             notes=dict(data.get("notes") or {}),
         )
 
@@ -252,7 +256,7 @@ class ProfileStore:
     def update(self, user: str, **fields: Any) -> Profile:
         """Update profile fields and bump ``updated``."""
         profile = self.get(user)
-        allowed = {"channels", "srate", "model", "notes"}
+        allowed = {"channels", "srate", "model", "jaw_min_peak_db", "notes"}
         unknown = set(fields) - allowed
         if unknown:
             raise TypeError(f"cannot update fields: {sorted(unknown)}")

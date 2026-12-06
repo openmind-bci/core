@@ -37,7 +37,7 @@ beta band, and the decoder should pause.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import numpy.typing as npt
@@ -110,6 +110,7 @@ class JawClenchDetector:
         self._previous: int | None = None  # onset of an unpaired clench
         self._refractory_until = -1
         self.clenches: list[float] = []  # onset times (s) of every clench seen
+        self.peaks: list[float] = []  # peak score (dB) of every burst of clench length
 
     @property
     def active(self) -> bool:
@@ -198,7 +199,10 @@ class JawClenchDetector:
         start, peak = self._burst_start, self._burst_peak
         self._burst_start, self._burst_peak = None, -math.inf
         length = (self._last_above - start + 1) / self.srate
-        if length < cfg.min_burst_s or length > cfg.max_burst_s or peak < cfg.min_peak_db:
+        if length < cfg.min_burst_s or length > cfg.max_burst_s:
+            return []
+        self.peaks.append(peak)
+        if peak < cfg.min_peak_db:
             return []
         return self._on_clench(start, index)
 
@@ -224,3 +228,45 @@ def detect_double_clenches(
     """Times (s) of double clenches in a whole recording ``(n_samples, n_channels)`` (µV)."""
     array = np.asarray(data, dtype=np.float64)
     return JawClenchDetector(srate, array.shape[1], config).update(array)
+
+
+#: Bounds (dB) of a calibrated ``min_peak_db``: above ``onset_db`` and below what a
+#: soft clench cannot reach reliably.
+PEAK_BOUNDS_DB = (12.0, 24.0)
+#: Fraction of the median cued-clench peak kept as the threshold.
+PEAK_FRACTION = 0.7
+MIN_CALIBRATION_CLENCHES = 3
+
+
+def measure_clench_peaks(
+    data: npt.ArrayLike, srate: float, config: JawConfig | None = None
+) -> list[float]:
+    """Peak score (dB) of every clench-length burst in a recording of cued clenches.
+
+    The peak rule is switched off, so soft clenches are measured too.
+    """
+    array = np.asarray(data, dtype=np.float64)
+    base = config or JawConfig()
+    detector = JawClenchDetector(srate, array.shape[1], replace(base, min_peak_db=-math.inf))
+    detector.update(array)
+    return list(detector.peaks)
+
+
+def calibrate_min_peak_db(
+    peaks: npt.ArrayLike,
+    *,
+    fraction: float = PEAK_FRACTION,
+    bounds: tuple[float, float] = PEAK_BOUNDS_DB,
+) -> float:
+    """Per-user ``min_peak_db``: a fraction of the median cued-clench peak, bounded.
+
+    Raises:
+        ValueError: If fewer than :data:`MIN_CALIBRATION_CLENCHES` peaks are given.
+    """
+    values = np.asarray(peaks, dtype=np.float64).ravel()
+    if values.size < MIN_CALIBRATION_CLENCHES:
+        raise ValueError(
+            f"need at least {MIN_CALIBRATION_CLENCHES} cued clenches, got {values.size}"
+        )
+    low, high = bounds
+    return float(min(max(fraction * float(np.median(values)), low), high))

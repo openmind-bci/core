@@ -93,6 +93,15 @@ other artifacts into pairs: 2.2 instead of 0.6 false double clenches per hour
 on the held-out run. The calibration session will teach the gesture, with
 feedback.
 
+**Per-user level.** The 20 dB peak rule suits a deliberate clench, but dry
+electrodes and people differ. `measure_clench_peaks(recording, srate)` measures
+the peak (dB) of every clench in a short recording of cued clenches (peak rule
+off), and `calibrate_min_peak_db(peaks)` returns 70 % of their median, bounded
+to 12-24 dB (at least 3 clenches). The value is stored in the profile
+(`jaw_min_peak_db`, `ProfileStore.update(user, jaw_min_peak_db=...)`), and
+`openmind-core online` passes it to the decoder as
+`JawConfig(min_peak_db=...)`. The bounds are to be checked with the headset.
+
 A double clench is reported about 0.15 s after the end of the second burst.
 While a burst is in progress, `detector.active` is true: the online loop
 (`CORE-080`) pauses decoding meanwhile, since muscle activity also reaches the
