@@ -43,6 +43,7 @@ are listed under their own heading.
   rounded 62-sample step (248 ms, a 0.8 % drift). Steps now alternate between 63
   and 62 samples; `window_ends` gives the same windows offline, and
   `SlidingWindow.step` is the exact step in samples (62.5).
+  - Channel labels now strip the "EEG " prefix in any case, so "eeg FC3" and "Eeg FC3" normalize to "fc3".
 
 ### Changed
 
