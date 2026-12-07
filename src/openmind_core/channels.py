@@ -11,4 +11,7 @@ def normalize_label(label: str) -> str:
     Strips surrounding spaces, trailing dots and an ``EEG `` prefix, then folds
     the case. Compare keys, never raw labels, when matching a stream to a model.
     """
-    return label.strip().rstrip(".").removeprefix("EEG ").strip().casefold()
+    stripped = label.strip().rstrip(".")
+    if stripped[:4].casefold() == "eeg ":
+        stripped = stripped[4:]
+    return stripped.strip().casefold()

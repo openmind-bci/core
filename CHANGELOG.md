@@ -19,6 +19,8 @@ are listed under their own heading.
 
 ### Fixed
 
+- Channel labels lose the `EEG ` prefix in any case, so `eeg FC3` and
+  `Eeg FC3` give the same key as `FC3`.
 - Text files (model cards, research results, checkpoints and configs) are read
   and written in UTF-8 instead of the platform encoding: on Windows, writing the
   results failed on non-ASCII characters such as `κ`.
