@@ -12,6 +12,6 @@ def normalize_label(label: str) -> str:
     the case. Compare keys, never raw labels, when matching a stream to a model.
     """
     stripped = label.strip().rstrip(".")
-        if stripped[:4].casefold() == "eeg ":
+    if stripped[:4].casefold() == "eeg ":
         stripped = stripped[4:]
     return stripped.strip().casefold()

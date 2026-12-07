@@ -12,7 +12,9 @@ from openmind_core.channels import normalize_label
 SRC = Path(__file__).resolve().parents[1] / "src" / "openmind_core"
 
 
-@pytest.mark.parametrize("label", ["FC3", "fc3", "Fc3.", "EEG FC3", " FC3 ", "EEG Fc3.", "eeg FC3", "Eeg FC3"])
+@pytest.mark.parametrize(
+    "label", ["FC3", "fc3", "Fc3.", "EEG FC3", " FC3 ", "EEG Fc3.", "eeg FC3", "Eeg FC3"]
+)
 def test_spellings_of_a_label_share_a_key(label: str) -> None:
     assert normalize_label(label) == normalize_label("FC3") == "fc3"
 
@@ -42,3 +44,7 @@ def test_no_private_name_is_imported_across_modules() -> None:
                     if alias.name.startswith("_") and not alias.name.startswith("__")
                 ]
     assert offenders == []
+
+
+def test_eeg_without_a_space_is_not_a_prefix() -> None:
+    assert normalize_label("EEGFC3") == "eegfc3"
