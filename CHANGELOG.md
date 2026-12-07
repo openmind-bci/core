@@ -11,6 +11,8 @@ are listed under their own heading.
 
 ### Added
 
+- Optional encryption of user profiles at rest (extra `encryption`, key in
+  `OPENMIND_PROFILE_KEY`, `openmind-core profile new-key`); see `docs/profiles.md`.
 - Per-user jaw clench level: `measure_clench_peaks` and `calibrate_min_peak_db`
   derive `min_peak_db` from cued clenches, the profile stores it
   (`jaw_min_peak_db`) and `openmind-core online` passes it to the decoder.

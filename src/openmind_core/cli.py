@@ -105,18 +105,41 @@ def profile_create(
     typer.echo(f"created profile {profile.user}")
 
 
+@profile_app.command("new-key")
+def profile_new_key() -> None:
+    """Print a new key for profile encryption (needs the `encryption` extra).
+
+    Keep it outside the data directory and export it as OPENMIND_PROFILE_KEY.
+    """
+    from openmind_core.profiles import EncryptionError, generate_key
+
+    try:
+        typer.echo(generate_key())
+    except EncryptionError as error:
+        raise _fail(str(error)) from error
+
+
 @profile_app.command("list")
 def profile_list() -> None:
     """List profiles."""
     store = _store()
-    profiles = store.list()
+    try:
+        profiles = store.list()
+        rows = [
+            (
+                p,
+                "yes" if store.load_reference(p.user) is not None else "no",
+                len(store.scores(p.user)),
+            )
+            for p in profiles
+        ]
+    except ValueError as exc:  # e.g. encrypted profiles without the key
+        raise _fail(str(exc)) from exc
     if not profiles:
         typer.echo("no profiles")
         return
     typer.echo(f"{'user':<8}{'created':<27}{'updated':<27}{'model':<20}{'ref':<5}scores")
-    for p in profiles:
-        has_ref = "yes" if store.load_reference(p.user) is not None else "no"
-        n_scores = len(store.scores(p.user))
+    for p, has_ref, n_scores in rows:
         typer.echo(
             f"{p.user:<8}{p.created:<27}{p.updated:<27}{p.model or '-':<20}{has_ref:<5}{n_scores}"
         )
@@ -550,6 +573,8 @@ def online(
             f"no profile for user {profile}. Create it with `openmind-core profile create "
             f"{profile}`."
         ) from error
+    except ValueError as error:  # e.g. encrypted profile without the key
+        raise _fail(str(error)) from error
     try:
         net, card = load_model(model)
     except FileNotFoundError as error:

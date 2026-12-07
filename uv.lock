@@ -3046,6 +3046,9 @@ deep = [
     { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin'" },
     { name = "torchaudio", version = "2.11.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
 ]
+encryption = [
+    { name = "cryptography" },
+]
 foundation = [
     { name = "braindecode" },
     { name = "huggingface-hub" },
@@ -3079,6 +3082,7 @@ dev = [
 requires-dist = [
     { name = "braindecode", marker = "extra == 'deep'", specifier = ">=0.8" },
     { name = "braindecode", marker = "extra == 'foundation'", specifier = ">=2.0" },
+    { name = "cryptography", marker = "extra == 'encryption'", specifier = ">=42" },
     { name = "huggingface-hub", marker = "extra == 'foundation'", specifier = ">=0.20" },
     { name = "mlflow", marker = "extra == 'research'", specifier = ">=2.14" },
     { name = "mne", specifier = ">=1.7" },
@@ -3104,7 +3108,7 @@ requires-dist = [
     { name = "torchaudio", marker = "sys_platform != 'darwin' and extra == 'foundation'", specifier = ">=2.6", index = "https://download.pytorch.org/whl/cpu" },
     { name = "typer", specifier = ">=0.12" },
 ]
-provides-extras = ["research", "plug", "deep", "foundation"]
+provides-extras = ["research", "plug", "encryption", "deep", "foundation"]
 
 [package.metadata.requires-dev]
 dev = [
