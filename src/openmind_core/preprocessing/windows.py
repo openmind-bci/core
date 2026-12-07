@@ -94,6 +94,7 @@ class SlidingWindow:
         self.n_times = round(length_s * srate)
         self.step = max(step_s * srate, 1.0)
         self._buffer = np.zeros((self.n_times, n_channels))
+        self._head = 0  # index of the oldest sample, where the next one goes
         self._count = 0  # samples pushed so far
         self._n_windows = 0  # windows yielded so far
         self._next_end = self.n_times
@@ -113,12 +114,39 @@ class SlidingWindow:
         Each window has shape ``(n_channels, n_times)``, like an offline epoch.
         """
         windows: list[npt.NDArray[np.float64]] = []
-        for sample in np.asarray(block, dtype=np.float64):
-            self._buffer = np.roll(self._buffer, -1, axis=0)
-            self._buffer[-1] = sample
-            self._count += 1
+        samples = np.asarray(block, dtype=np.float64)
+        if samples.ndim == 1:  # one value per sample, as when iterating rows
+            samples = samples[:, np.newaxis]
+        start = 0
+        while start < len(samples):
+            # Write up to the end of the next window, then read it out.
+            stop = min(len(samples), start + self.until_next)
+            self._write(samples[start:stop])
+            self._count += stop - start
+            start = stop
             if self._count == self._next_end:
-                windows.append(self._buffer.T.copy())
+                windows.append(self._ordered().T.copy())
                 self._n_windows += 1
                 self._next_end = self.end_of(self._n_windows)
         return windows
+
+    def _write(self, samples: npt.NDArray[np.float64]) -> None:
+        """Write samples at the head of the ring, overwriting the oldest."""
+        size = self.n_times
+        n = len(samples)
+        if n >= size:
+            self._buffer[:] = samples[-size:]
+            self._head = 0
+            return
+        end = self._head + n
+        if end <= size:
+            self._buffer[self._head : end] = samples
+        else:
+            first = size - self._head
+            self._buffer[self._head :] = samples[:first]
+            self._buffer[: n - first] = samples[first:]
+        self._head = end % size
+
+    def _ordered(self) -> npt.NDArray[np.float64]:
+        """The buffer oldest sample first, shape ``(n_times, n_channels)``."""
+        return np.concatenate((self._buffer[self._head :], self._buffer[: self._head]))

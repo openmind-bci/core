@@ -130,6 +130,48 @@ def test_sliding_window_keeps_exact_steps_over_a_long_stream() -> None:
     assert count == 1 + (minutes * 60 - 2) * 4
 
 
+class _RollingWindow:
+    """The former ``SlidingWindow``, which rolled the whole buffer per sample."""
+
+    def __init__(self, n_channels: int, srate: float, step_s: float) -> None:
+        self.window = SlidingWindow(n_channels, srate, step_s=step_s)
+        self.buffer = np.zeros((self.window.n_times, n_channels))
+        self.count = 0
+        self.n_windows = 0
+
+    def push(self, block: np.ndarray) -> list[np.ndarray]:
+        windows = []
+        for sample in np.asarray(block, dtype=np.float64):
+            self.buffer = np.roll(self.buffer, -1, axis=0)
+            self.buffer[-1] = sample
+            self.count += 1
+            if self.count == self.window.end_of(self.n_windows):
+                windows.append(self.buffer.T.copy())
+                self.n_windows += 1
+        return windows
+
+
+@pytest.mark.parametrize("step_s", [0.25, 0.1, 0.004, 3.0])
+def test_sliding_window_matches_the_rolling_buffer(step_s: float) -> None:
+    """The ring buffer gives the windows the per-sample roll gave (#3)."""
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=(4000, 4))
+    sizes = rng.integers(0, 1200, size=40)  # empty, small, and over a window
+    window = SlidingWindow(4, FS, step_s=step_s)
+    reference = _RollingWindow(4, FS, step_s)
+    start = 0
+    for size in sizes:
+        block = x[start : start + size]
+        start += size
+        produced = window.push(block)
+        expected = reference.push(block)
+        assert len(produced) == len(expected)
+        for got, want in zip(produced, expected, strict=True):
+            np.testing.assert_array_equal(got, want)
+    assert start > window.n_times
+    assert reference.n_windows > 0
+
+
 # --- Artifacts ------------------------------------------------------------------
 
 
