@@ -146,7 +146,12 @@ def profile_list() -> None:
 
 
 @profile_app.command("show")
-def profile_show(user: Annotated[str, typer.Argument(help="User id, e.g. P01.")]) -> None:
+def profile_show(
+    user: Annotated[str, typer.Argument(help="User id, e.g. P01.")],
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print one JSON object, for scripts.")
+    ] = False,
+) -> None:
     """Show the metadata of a profile."""
     from openmind_core.profiles import ProfileNotFoundError
 
@@ -157,6 +162,14 @@ def profile_show(user: Annotated[str, typer.Argument(help="User id, e.g. P01.")]
         scores = store.scores(user)
     except (ValueError, ProfileNotFoundError) as exc:
         raise _fail(str(exc.args[0]) if exc.args else str(exc)) from exc
+    if as_json:
+        # The profile fields, without the reference covariance or any key
+        data = json.loads(profile.to_json())
+        data["reference"] = list(reference.channels) if reference is not None else None
+        data["scores"] = len(scores)
+        data["last_score"] = scores[-1] if scores else None
+        typer.echo(json.dumps(data, sort_keys=True))
+        return
     typer.echo(f"user       {profile.user}")
     typer.echo(f"created    {profile.created}")
     typer.echo(f"updated    {profile.updated}")
