@@ -16,6 +16,8 @@ are listed under their own heading.
 - Per-user jaw clench level: `measure_clench_peaks` and `calibrate_min_peak_db`
   derive `min_peak_db` from cued clenches, the profile stores it
   (`jaw_min_peak_db`) and `openmind-core online` passes it to the decoder.
+- `openmind-core profile show --json` prints the profile, its reference channels,
+  the number of scores and the last score as one JSON object, for scripts.
 
 ### Fixed
 

@@ -209,6 +209,50 @@ def test_cli_flow(cli_env: Path) -> None:
     assert not store.exists("P01")
 
 
+def test_cli_show_json(cli_env: Path) -> None:
+    runner = CliRunner()
+    runner.invoke(app, ["profile", "create", "P01", "--srate", "250", "--channels", "C3,Cz"])
+    keys = {
+        "user",
+        "created",
+        "updated",
+        "model",
+        "srate",
+        "channels",
+        "jaw_min_peak_db",
+        "notes",
+        "reference",
+        "scores",
+        "last_score",
+    }
+    # Without a reference or scores
+    result = runner.invoke(app, ["profile", "show", "P01", "--json"])
+    assert result.exit_code == 0, result.output
+    shown = json.loads(result.output)
+    assert set(shown) == keys
+    assert shown["user"] == "P01" and shown["channels"] == ["C3", "Cz"]
+    assert shown["srate"] == 250 and shown["model"] is None
+    assert shown["reference"] is None
+    assert shown["scores"] == 0 and shown["last_score"] is None
+    # With a reference and scores, and nothing secret
+    store = ProfileStore()
+    store.save_reference("P01", _spd(2), ("C3", "Cz"))
+    store.append_score("P01", {"score": 41})
+    store.append_score("P01", {"score": 42})
+    result = runner.invoke(app, ["profile", "show", "P01", "--json"])
+    assert result.exit_code == 0, result.output
+    shown = json.loads(result.output)
+    assert set(shown) == keys
+    assert shown["reference"] == ["C3", "Cz"]
+    assert shown["scores"] == 2 and shown["last_score"]["score"] == 42
+    assert "covariance" not in result.output and "key" not in result.output
+    # The plain output is unchanged
+    assert runner.invoke(app, ["profile", "show", "P01"]).output.startswith("user       P01")
+    # Errors keep their message and exit code
+    result = runner.invoke(app, ["profile", "show", "P09", "--json"])
+    assert result.exit_code == 1 and "error:" in result.output
+
+
 def test_cli_errors(cli_env: Path) -> None:
     runner = CliRunner()
     for args in (

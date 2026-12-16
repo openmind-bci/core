@@ -77,6 +77,13 @@ there.
 openmind-core profile create P01 --model base --srate 250 --channels C3,Cz,C4
 openmind-core profile list
 openmind-core profile show P01
+openmind-core profile show P01 --json
 ```
+
+`--json` prints one JSON object instead of aligned text: the profile fields (`user`,
+`created`, `updated`, `model`, `srate`, `channels`, `jaw_min_peak_db`, `notes`), the
+reference channels (`reference`, or `null` without a reference), the number of scores
+(`scores`) and the last score (`last_score`, or `null`). It never contains the reference
+covariance or the encryption key.
 
 Errors are printed as `error: ...` with exit code 1.
